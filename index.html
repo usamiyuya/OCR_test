@@ -3,7 +3,53 @@
 *{box-sizing:border-box}body{margin:0;padding:14px;font-family:system-ui,sans-serif;background:#f3f5f8;color:#182230}main{max-width:760px;margin:auto}h1{font-size:1.3rem}.hint{color:#475467;line-height:1.5}
 #camera{position:relative;width:100%;min-height:220px;background:#111;overflow:hidden;border-radius:14px}video{display:block;width:100%;height:100%;object-fit:fill}svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;overflow:visible}.roi{cursor:move;pointer-events:all}.resize-handle{cursor:nwse-resize;pointer-events:all;stroke:#111;stroke-width:2}.roi-label{pointer-events:none}
 .controls{display:flex;flex-wrap:wrap;gap:9px;margin:13px 0}button,.file{border:0;border-radius:10px;padding:12px 14px;font-size:1rem;font-weight:650;background:#155eef;color:white}button:disabled{opacity:.45}.secondary,.file{background:#475467}input{display:none}
-#status{background:white;border:1px solid #d0d5dd;border-radius:10px;padding:11px;min-height:48px;line-height:1.45}.results{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-top:12px}.result{background:white;border:1px solid #d0d5dd;border-radius:11px;padding:11px}.result small{display:block;color:#667085}.result strong{font-size:1.8rem;overflow-wrap:anywhere}#previews{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}#previews canvas{width:100%;height:auto;border:1px solid #d0d5dd;margin-top:5px}.note{background:#fff8e6;border:1px solid #f2d28a;border-radius:10px;padding:10px;font-size:.88rem}
+#status{background:white;border:1px solid #d0d5dd;border-radius:10px;padding:11px;min-height:48px;line-height:1.45}.results{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-top:12px}.result{background:white;border:1px solid #d0d5dd;border-radius:11px;padding:11px}.result small{display:block;color:#667085}.result strong{font-size:1.8rem;overflow-wrap:anywhere}#previews{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}#previews canvas{width:100%;height:auto;border:1px solid #d0d5dd;margin-top:5px}.note{background:#fff8e6;border:1px solid #f2d28a;border-radius:10px;padding:10px;font-size:.88rem}/* 調整対象として選択中の枠 */
+.roi.active {
+  stroke: #ff9f1c !important;
+  stroke-width: 6 !important;
+}
+
+/* サイズ変更用の四隅ハンドル */
+.resize-handle {
+  fill: #ffd43b;
+  stroke: #222;
+  stroke-width: 2;
+  cursor: nwse-resize;
+  pointer-events: all;
+}
+
+/* 操作パネル */
+.adjust-panel {
+  background: white;
+  border: 1px solid #d0d5dd;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 12px 0;
+}
+
+.adjust-panel button {
+  min-width: 48px;
+  min-height: 46px;
+  touch-action: none;
+  user-select: none;
+}
+
+.adjust-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+
+.adjust-panel .selected {
+  background: #d97706;
+}
+
+.adjust-panel select {
+  font-size: 1rem;
+  padding: 8px;
+}
 </style></head><body><main>
 <h1>液晶数字読み取り</h1><p class="hint">カメラ映像の上に表示される青い枠は、指でドラッグして移動できます。右下の丸をドラッグすると大きさを変更できます。黄色い枠は液晶画面全体の目安です。</p>
 <div id="camera"><video id="video" autoplay playsinline muted></video>
@@ -11,6 +57,41 @@
 <rect x="150" y="255" width="705" height="180" rx="9" fill="none" stroke="#ffd43b" stroke-width="5" stroke-dasharray="15 9"/>
 <g id="roiLayer"></g></svg></div>
 <div class="controls"><button id="start">カメラを起動</button><button id="capture" disabled>撮影して読み取る</button><button id="stop" class="secondary" disabled>カメラ停止</button><button id="resetAreas" class="secondary">枠を初期位置に戻す</button><label class="file" for="image">保存画像を選択</label><input id="image" type="file" accept="image/*"></div>
+<div class="adjust-panel">
+  <strong>調整する枠：</strong>
+  <div class="adjust-row">
+    <button class="select-area" data-key="top">上</button>
+    <button class="select-area" data-key="bottom">下</button>
+    <button class="select-area" data-key="left">左</button>
+    <button class="select-area" data-key="right">右</button>
+  </div>
+
+  <div>
+    <strong>移動量：</strong>
+    <select id="moveStep">
+      <option value="1">1</option>
+      <option value="5" selected>5</option>
+      <option value="10">10</option>
+    </select>
+    <span>座標単位</span>
+  </div>
+
+  <div class="adjust-row">
+    <button data-action="up">↑</button>
+  </div>
+  <div class="adjust-row">
+    <button data-action="left">←</button>
+    <button data-action="down">↓</button>
+    <button data-action="right">→</button>
+  </div>
+
+  <div class="adjust-row">
+    <button data-action="shrink">縮小－</button>
+    <button data-action="expand">拡大＋</button>
+  </div>
+
+  <p id="selectedArea">選択中：上</p>
+</div>
 <p class="hint">枠の内側をドラッグ＝移動、右下の丸をドラッグ＝サイズ変更。調整内容はこのブラウザに自動保存されます。</p>
 <div id="status" role="status" aria-live="polite">準備完了。「カメラを起動」を押してください。</div>
 <div class="results"><div class="result"><small>上</small><strong id="topResult">---</strong></div><div class="result"><small>下</small><strong id="bottomResult">---</strong></div><div class="result"><small>左</small><strong id="leftResult">---</strong></div><div class="result"><small>右</small><strong id="rightResult">---</strong></div></div><div id="previews"></div>
@@ -21,60 +102,325 @@ const $=id=>document.getElementById(id),video=$("video");
 let stream=null,worker=null,busy=false,ocrLoad=null;
 const defaults={top:{x:.480,y:.360,w:.112,h:.058,label:"上"},left:{x:.192,y:.442,w:.126,h:.065,label:"左"},right:{x:.704,y:.428,w:.132,h:.065,label:"右"},bottom:{x:.433,y:.460,w:.202,h:.091,label:"下"}};
 const STORAGE_KEY="lcdReaderAreas_v4";
-let areas=loadAreas(),dragState=null;
-function loadAreas(){
- try{
-  const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||"null");
-  if(saved){for(const k of Object.keys(defaults)){if(saved[k])Object.assign(defaults[k],saved[k])}}
- }catch(e){}
- return JSON.parse(JSON.stringify(defaults));
+let areas = loadAreas();
+let dragState = null;
+let activeKey = "top";
+
+function loadAreas() {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) || "null"
+    );
+    if (saved) {
+      for (const k of Object.keys(defaults)) {
+        if (saved[k]) Object.assign(defaults[k], saved[k]);
+      }
+    }
+  } catch (e) {}
+
+  return JSON.parse(JSON.stringify(defaults));
 }
-function saveAreas(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(areas))}catch(e){}}
-function msg(s){$("status").textContent=s}
-const svg=$("roiLayer").ownerSVGElement;
-function drawAreas(){
- const layer=$("roiLayer");layer.replaceChildren();
- for(const [key,a] of Object.entries(areas)){
-  const x=a.x*1000,y=a.y*750,w=a.w*1000,h=a.h*750;
-  const rect=document.createElementNS("http://www.w3.org/2000/svg","rect");
-  rect.setAttribute("x",x);rect.setAttribute("y",y);rect.setAttribute("width",w);rect.setAttribute("height",h);
-  rect.setAttribute("rx","5");rect.setAttribute("fill","#00d9ff");rect.setAttribute("fill-opacity",".13");
-  rect.setAttribute("stroke","#00e5ff");rect.setAttribute("stroke-width","4");rect.setAttribute("class","roi");rect.dataset.key=key;
-  const handle=document.createElementNS("http://www.w3.org/2000/svg","circle");
-  handle.setAttribute("cx",x+w);handle.setAttribute("cy",y+h);handle.setAttribute("r","12");
-  handle.setAttribute("fill","#ffd43b");handle.setAttribute("class","resize-handle");handle.dataset.key=key;
-  const label=document.createElementNS("http://www.w3.org/2000/svg","text");
-  label.setAttribute("x",x+4);label.setAttribute("y",Math.max(20,y-7));label.setAttribute("fill","white");
-  label.setAttribute("font-size","22");label.setAttribute("font-weight","bold");label.setAttribute("stroke","#111");
-  label.setAttribute("stroke-width","1.5");label.setAttribute("paint-order","stroke");label.setAttribute("class","roi-label");
-  label.textContent=a.label;
-  layer.append(rect,handle,label);
- }
+
+function saveAreas() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(areas));
+  } catch (e) {}
 }
-function svgPoint(e){const r=svg.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*1000,y:(e.clientY-r.top)/r.height*750}}
-$("roiLayer").addEventListener("pointerdown",e=>{
- const key=e.target.dataset.key;if(!key)return;
- e.preventDefault();const p=svgPoint(e),a=areas[key];
- dragState={key,mode:e.target.tagName.toLowerCase()==="circle"?"resize":"move",start:p,initial:{...a}};
- svg.setPointerCapture?.(e.pointerId);
+
+function msg(s) {
+  $("status").textContent = s;
+}
+
+const svg = $("roiLayer").ownerSVGElement;
+const layer = $("roiLayer");
+
+function drawAreas() {
+  layer.replaceChildren();
+
+  for (const [key, a] of Object.entries(areas)) {
+    const x = a.x * 1000;
+    const y = a.y * 750;
+    const w = a.w * 1000;
+    const h = a.h * 750;
+
+    // 読み取り枠
+    const rect = document.createElementNS(
+      "http://www.w3.org/2000/svg", "rect"
+    );
+
+    rect.setAttribute("x", x);
+    rect.setAttribute("y", y);
+    rect.setAttribute("width", w);
+    rect.setAttribute("height", h);
+    rect.setAttribute("rx", "5");
+    rect.setAttribute("fill", "#00d9ff");
+    rect.setAttribute("fill-opacity", ".13");
+    rect.setAttribute("stroke", key === activeKey ? "#ff9f1c" : "#00e5ff");
+    rect.setAttribute("stroke-width", key === activeKey ? "6" : "4");
+    rect.setAttribute("class", "roi");
+    rect.dataset.key = key;
+
+    layer.append(rect);
+
+    // 四隅のサイズ変更ハンドル
+    const corners = [
+      { name: "nw", cx: x,     cy: y },
+      { name: "ne", cx: x + w, cy: y },
+      { name: "sw", cx: x,     cy: y + h },
+      { name: "se", cx: x + w, cy: y + h }
+    ];
+
+    for (const c of corners) {
+      const handle = document.createElementNS(
+        "http://www.w3.org/2000/svg", "circle"
+      );
+
+      handle.setAttribute("cx", c.cx);
+      handle.setAttribute("cy", c.cy);
+      handle.setAttribute("r", "12");
+      handle.setAttribute("fill", "#ffd43b");
+      handle.setAttribute("stroke", "#222");
+      handle.setAttribute("stroke-width", "2");
+      handle.setAttribute("class", "resize-handle");
+      handle.dataset.key = key;
+      handle.dataset.corner = c.name;
+
+      layer.append(handle);
+    }
+
+    // 枠の名前
+    const label = document.createElementNS(
+      "http://www.w3.org/2000/svg", "text"
+    );
+
+    label.setAttribute("x", x + 4);
+    label.setAttribute("y", Math.max(20, y - 7));
+    label.setAttribute("fill", "white");
+    label.setAttribute("font-size", "22");
+    label.setAttribute("font-weight", "bold");
+    label.setAttribute("stroke", "#111");
+    label.setAttribute("stroke-width", "1.5");
+    label.setAttribute("paint-order", "stroke");
+    label.setAttribute("class", "roi-label");
+    label.textContent = a.label;
+
+    layer.append(label);
+  }
+
+  $("selectedArea").textContent =
+    "選択中：" + areas[activeKey].label;
+
+  document.querySelectorAll(".select-area").forEach(btn => {
+    btn.classList.toggle(
+      "selected",
+      btn.dataset.key === activeKey
+    );
+  });
+}
+
+// 画面上のタッチ座標をSVG座標に変換
+function svgPoint(e) {
+  const r = svg.getBoundingClientRect();
+
+  return {
+    x: (e.clientX - r.left) / r.width * 1000,
+    y: (e.clientY - r.top) / r.height * 750
+  };
+}
+
+// ドラッグ開始
+layer.addEventListener("pointerdown", e => {
+  const key = e.target.dataset.key;
+  if (!key) return;
+
+  e.preventDefault();
+
+  activeKey = key;
+
+  const p = svgPoint(e);
+  const a = areas[key];
+
+  const corner = e.target.dataset.corner;
+
+  dragState = {
+    key,
+    mode: corner ? "resize" : "move",
+    corner,
+    start: p,
+    initial: { ...a }
+  };
+
+  // SVG本体でポインターを捕捉する
+  svg.setPointerCapture(e.pointerId);
+
+  drawAreas();
 });
-$("roiLayer").addEventListener("pointermove",e=>{
- if(!dragState)return;e.preventDefault();
- const p=svgPoint(e),d=dragState,dx=(p.x-d.start.x)/1000,dy=(p.y-d.start.y)/750,a=areas[d.key],o=d.initial;
- if(d.mode==="move"){
-  a.x=Math.max(0,Math.min(1-o.w,o.x+dx));a.y=Math.max(0,Math.min(1-o.h,o.y+dy));
- }else{
-  a.w=Math.max(.025,Math.min(1-o.x,o.w+dx));a.h=Math.max(.025,Math.min(1-o.y,o.h+dy));
- }
- drawAreas();
+
+// ドラッグ中
+svg.addEventListener("pointermove", e => {
+  if (!dragState) return;
+
+  e.preventDefault();
+
+  const p = svgPoint(e);
+  const d = dragState;
+  const a = areas[d.key];
+  const o = d.initial;
+
+  const dx = (p.x - d.start.x) / 1000;
+  const dy = (p.y - d.start.y) / 750;
+
+  if (d.mode === "move") {
+    // 枠全体を移動
+    a.x = Math.max(0, Math.min(1 - o.w, o.x + dx));
+    a.y = Math.max(0, Math.min(1 - o.h, o.y + dy));
+
+  } else {
+    // 四隅のどこをドラッグしたかによってサイズ変更
+    let left = o.x;
+    let right = o.x + o.w;
+    let top = o.y;
+    let bottom = o.y + o.h;
+
+    if (d.corner.includes("w")) {
+      left = Math.max(0, Math.min(right - 0.025, o.x + dx));
+    }
+
+    if (d.corner.includes("e")) {
+      right = Math.min(1, Math.max(left + 0.025, o.x + o.w + dx));
+    }
+
+    if (d.corner.includes("n")) {
+      top = Math.max(0, Math.min(bottom - 0.025, o.y + dy));
+    }
+
+    if (d.corner.includes("s")) {
+      bottom = Math.min(1, Math.max(top + 0.025, o.y + o.h + dy));
+    }
+
+    a.x = left;
+    a.y = top;
+    a.w = right - left;
+    a.h = bottom - top;
+  }
+
+  drawAreas();
 });
-function finishDrag(){if(dragState){dragState=null;saveAreas();msg("読み取り枠を保存しました。撮影すると、この位置で数字を切り出します。")}}
-$("roiLayer").addEventListener("pointerup",finishDrag);
-$("roiLayer").addEventListener("pointercancel",finishDrag);
-$("resetAreas").addEventListener("click",()=>{
- areas=JSON.parse(JSON.stringify(defaults));saveAreas();drawAreas();
- msg("読み取り枠を初期位置に戻しました。");
+
+// ドラッグ終了
+function finishDrag() {
+  if (!dragState) return;
+
+  dragState = null;
+  saveAreas();
+
+  msg("読み取り枠を保存しました。");
+}
+
+svg.addEventListener("pointerup", finishDrag);
+svg.addEventListener("pointercancel", finishDrag);
+svg.addEventListener("lostpointercapture", finishDrag);
+
+// 枠の選択ボタン
+document.querySelectorAll(".select-area").forEach(btn => {
+  btn.addEventListener("click", () => {
+    activeKey = btn.dataset.key;
+    drawAreas();
+  });
 });
+
+// ボタン操作による位置・サイズ調整
+function adjustArea(action) {
+  const a = areas[activeKey];
+  const step = Number($("moveStep").value);
+
+  // SVGの座標単位を割合に変換
+  const dx = step / 1000;
+  const dy = step / 750;
+
+  if (action === "left") {
+    a.x = Math.max(0, a.x - dx);
+  }
+
+  if (action === "right") {
+    a.x = Math.min(1 - a.w, a.x + dx);
+  }
+
+  if (action === "up") {
+    a.y = Math.max(0, a.y - dy);
+  }
+
+  if (action === "down") {
+    a.y = Math.min(1 - a.h, a.y + dy);
+  }
+
+  if (action === "expand") {
+    const newW = Math.min(1 - a.x, a.w + dx);
+    const newH = Math.min(1 - a.y, a.h + dy);
+
+    a.w = newW;
+    a.h = newH;
+  }
+
+  if (action === "shrink") {
+    const newW = Math.max(0.025, a.w - dx);
+    const newH = Math.max(0.025, a.h - dy);
+
+    a.w = newW;
+    a.h = newH;
+  }
+
+  drawAreas();
+  saveAreas();
+}
+
+// ボタンのクリック・長押し操作
+let repeatTimer = null;
+let repeatDelay = null;
+
+function stopRepeat() {
+  clearTimeout(repeatDelay);
+  clearInterval(repeatTimer);
+  repeatDelay = null;
+  repeatTimer = null;
+}
+
+document.querySelectorAll("[data-action]").forEach(btn => {
+  const action = btn.dataset.action;
+
+  btn.addEventListener("pointerdown", e => {
+    e.preventDefault();
+
+    stopRepeat();
+
+    // 押した瞬間に1回実行
+    adjustArea(action);
+
+    // 350ms以上押し続けたら連続調整
+    repeatDelay = setTimeout(() => {
+      repeatTimer = setInterval(() => {
+        adjustArea(action);
+      }, 90);
+    }, 350);
+  });
+
+  btn.addEventListener("pointerup", stopRepeat);
+  btn.addEventListener("pointercancel", stopRepeat);
+  btn.addEventListener("lostpointercapture", stopRepeat);
+  btn.addEventListener("pointerleave", stopRepeat);
+});
+
+// 初期位置に戻す
+$("resetAreas").addEventListener("click", () => {
+  areas = JSON.parse(JSON.stringify(defaults));
+  activeKey = "top";
+
+  saveAreas();
+  drawAreas();
+
+  msg("読み取り枠を初期位置に戻しました。");
+});
+
 drawAreas();
 function stopCamera(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.pause();video.srcObject=null;$("capture").disabled=true;$("stop").disabled=true}
 $("start").addEventListener("click",async()=>{
