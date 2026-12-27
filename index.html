@@ -1,29 +1,81 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>液晶数字読み取り v3</title>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>液晶数字読み取り v4</title>
 <style>
 *{box-sizing:border-box}body{margin:0;padding:14px;font-family:system-ui,sans-serif;background:#f3f5f8;color:#182230}main{max-width:760px;margin:auto}h1{font-size:1.3rem}.hint{color:#475467;line-height:1.5}
-#camera{position:relative;width:100%;min-height:220px;background:#111;overflow:hidden;border-radius:14px}video{display:block;width:100%;height:100%;object-fit:fill}svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#camera{position:relative;width:100%;min-height:220px;background:#111;overflow:hidden;border-radius:14px}video{display:block;width:100%;height:100%;object-fit:fill}svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;overflow:visible}.roi{cursor:move;pointer-events:all}.resize-handle{cursor:nwse-resize;pointer-events:all;stroke:#111;stroke-width:2}.roi-label{pointer-events:none}
 .controls{display:flex;flex-wrap:wrap;gap:9px;margin:13px 0}button,.file{border:0;border-radius:10px;padding:12px 14px;font-size:1rem;font-weight:650;background:#155eef;color:white}button:disabled{opacity:.45}.secondary,.file{background:#475467}input{display:none}
 #status{background:white;border:1px solid #d0d5dd;border-radius:10px;padding:11px;min-height:48px;line-height:1.45}.results{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-top:12px}.result{background:white;border:1px solid #d0d5dd;border-radius:11px;padding:11px}.result small{display:block;color:#667085}.result strong{font-size:1.8rem;overflow-wrap:anywhere}#previews{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}#previews canvas{width:100%;height:auto;border:1px solid #d0d5dd;margin-top:5px}.note{background:#fff8e6;border:1px solid #f2d28a;border-radius:10px;padding:10px;font-size:.88rem}
 </style></head><body><main>
-<h1>液晶数字読み取り</h1><p class="hint">「カメラを起動」を押すと、このページ内にカメラ映像が表示されます。黄色い枠に液晶画面全体を合わせ、青い枠に数字を入れてください。</p>
+<h1>液晶数字読み取り</h1><p class="hint">カメラ映像の上に表示される青い枠は、指でドラッグして移動できます。右下の丸をドラッグすると大きさを変更できます。黄色い枠は液晶画面全体の目安です。</p>
 <div id="camera"><video id="video" autoplay playsinline muted></video>
 <svg viewBox="0 0 1000 750" preserveAspectRatio="none">
 <rect x="150" y="255" width="705" height="180" rx="9" fill="none" stroke="#ffd43b" stroke-width="5" stroke-dasharray="15 9"/>
-<rect x="475" y="266" width="125" height="55" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
-<rect x="185" y="330" width="140" height="58" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
-<rect x="700" y="320" width="145" height="58" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
-<rect x="425" y="345" width="215" height="78" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
-<g fill="white" font-size="22" font-weight="bold" stroke="#111" stroke-width="1.5" paint-order="stroke"><text x="537" y="253" text-anchor="middle">上</text><text x="255" y="325" text-anchor="middle">左</text><text x="772" y="315" text-anchor="middle">右</text><text x="532" y="340" text-anchor="middle">下</text></g></svg></div>
-<div class="controls"><button id="start">カメラを起動</button><button id="capture" disabled>撮影して読み取る</button><button id="stop" class="secondary" disabled>カメラ停止</button><label class="file" for="image">保存画像を選択</label><input id="image" type="file" accept="image/*"></div>
+<g id="roiLayer"></g></svg></div>
+<div class="controls"><button id="start">カメラを起動</button><button id="capture" disabled>撮影して読み取る</button><button id="stop" class="secondary" disabled>カメラ停止</button><button id="resetAreas" class="secondary">枠を初期位置に戻す</button><label class="file" for="image">保存画像を選択</label><input id="image" type="file" accept="image/*"></div>
+<p class="hint">枠の内側をドラッグ＝移動、右下の丸をドラッグ＝サイズ変更。調整内容はこのブラウザに自動保存されます。</p>
 <div id="status" role="status" aria-live="polite">準備完了。「カメラを起動」を押してください。</div>
 <div class="results"><div class="result"><small>上</small><strong id="topResult">---</strong></div><div class="result"><small>下</small><strong id="bottomResult">---</strong></div><div class="result"><small>左</small><strong id="leftResult">---</strong></div><div class="result"><small>右</small><strong id="rightResult">---</strong></div></div><div id="previews"></div>
-<p class="note">カメラはHTTPSで公開したページで使用してください。初回の数字認識時はOCRエンジンを読み込みます。枠は添付写真の構図を基準にした初期設定です。</p></main>
+<p class="note">カメラはHTTPSで公開したページで使用してください。初回の数字認識時はOCRエンジンを読み込みます。枠は添付写真を基準にした初期設定です。枠をドラッグして位置・サイズを調整できます。設定はブラウザ内に保存されます。</p></main>
 <script>
 "use strict";
 const $=id=>document.getElementById(id),video=$("video");
 let stream=null,worker=null,busy=false,ocrLoad=null;
-const areas={top:{x:.480,y:.360,w:.112,h:.058,label:"上"},left:{x:.192,y:.442,w:.126,h:.065,label:"左"},right:{x:.704,y:.428,w:.132,h:.065,label:"右"},bottom:{x:.433,y:.460,w:.202,h:.091,label:"下"}};
+const defaults={top:{x:.480,y:.360,w:.112,h:.058,label:"上"},left:{x:.192,y:.442,w:.126,h:.065,label:"左"},right:{x:.704,y:.428,w:.132,h:.065,label:"右"},bottom:{x:.433,y:.460,w:.202,h:.091,label:"下"}};
+const STORAGE_KEY="lcdReaderAreas_v4";
+let areas=loadAreas(),dragState=null;
+function loadAreas(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||"null");
+  if(saved){for(const k of Object.keys(defaults)){if(saved[k])Object.assign(defaults[k],saved[k])}}
+ }catch(e){}
+ return JSON.parse(JSON.stringify(defaults));
+}
+function saveAreas(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(areas))}catch(e){}}
 function msg(s){$("status").textContent=s}
+const svg=$("roiLayer").ownerSVGElement;
+function drawAreas(){
+ const layer=$("roiLayer");layer.replaceChildren();
+ for(const [key,a] of Object.entries(areas)){
+  const x=a.x*1000,y=a.y*750,w=a.w*1000,h=a.h*750;
+  const rect=document.createElementNS("http://www.w3.org/2000/svg","rect");
+  rect.setAttribute("x",x);rect.setAttribute("y",y);rect.setAttribute("width",w);rect.setAttribute("height",h);
+  rect.setAttribute("rx","5");rect.setAttribute("fill","#00d9ff");rect.setAttribute("fill-opacity",".13");
+  rect.setAttribute("stroke","#00e5ff");rect.setAttribute("stroke-width","4");rect.setAttribute("class","roi");rect.dataset.key=key;
+  const handle=document.createElementNS("http://www.w3.org/2000/svg","circle");
+  handle.setAttribute("cx",x+w);handle.setAttribute("cy",y+h);handle.setAttribute("r","12");
+  handle.setAttribute("fill","#ffd43b");handle.setAttribute("class","resize-handle");handle.dataset.key=key;
+  const label=document.createElementNS("http://www.w3.org/2000/svg","text");
+  label.setAttribute("x",x+4);label.setAttribute("y",Math.max(20,y-7));label.setAttribute("fill","white");
+  label.setAttribute("font-size","22");label.setAttribute("font-weight","bold");label.setAttribute("stroke","#111");
+  label.setAttribute("stroke-width","1.5");label.setAttribute("paint-order","stroke");label.setAttribute("class","roi-label");
+  label.textContent=a.label;
+  layer.append(rect,handle,label);
+ }
+}
+function svgPoint(e){const r=svg.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*1000,y:(e.clientY-r.top)/r.height*750}}
+$("roiLayer").addEventListener("pointerdown",e=>{
+ const key=e.target.dataset.key;if(!key)return;
+ e.preventDefault();const p=svgPoint(e),a=areas[key];
+ dragState={key,mode:e.target.tagName.toLowerCase()==="circle"?"resize":"move",start:p,initial:{...a}};
+ svg.setPointerCapture?.(e.pointerId);
+});
+$("roiLayer").addEventListener("pointermove",e=>{
+ if(!dragState)return;e.preventDefault();
+ const p=svgPoint(e),d=dragState,dx=(p.x-d.start.x)/1000,dy=(p.y-d.start.y)/750,a=areas[d.key],o=d.initial;
+ if(d.mode==="move"){
+  a.x=Math.max(0,Math.min(1-o.w,o.x+dx));a.y=Math.max(0,Math.min(1-o.h,o.y+dy));
+ }else{
+  a.w=Math.max(.025,Math.min(1-o.x,o.w+dx));a.h=Math.max(.025,Math.min(1-o.y,o.h+dy));
+ }
+ drawAreas();
+});
+function finishDrag(){if(dragState){dragState=null;saveAreas();msg("読み取り枠を保存しました。撮影すると、この位置で数字を切り出します。")}}
+$("roiLayer").addEventListener("pointerup",finishDrag);
+$("roiLayer").addEventListener("pointercancel",finishDrag);
+$("resetAreas").addEventListener("click",()=>{
+ areas=JSON.parse(JSON.stringify(defaults));saveAreas();drawAreas();
+ msg("読み取り枠を初期位置に戻しました。");
+});
+drawAreas();
 function stopCamera(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.pause();video.srcObject=null;$("capture").disabled=true;$("stop").disabled=true}
 $("start").addEventListener("click",async()=>{
  $("start").disabled=true;msg("カメラの使用許可を確認しています...");
