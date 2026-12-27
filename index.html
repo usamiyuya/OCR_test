@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>液晶数字読み取り</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; font-family:system-ui,sans-serif; background:#f4f5f7; color:#17202a; }
+  main { max-width:760px; margin:auto; }
+  h1 { font-size:1.35rem; margin:4px 0 8px; }
+  p { line-height:1.55; }
+  .muted { color:#596579; font-size:.9rem; }
+  .camera { position:relative; width:100%; overflow:hidden; background:#111; border-radius:14px; }
+  video { display:block; width:100%; height:auto; }
+  #guide { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0; }
+  button, .fileLabel { border:0; border-radius:10px; padding:12px 16px; font-size:1rem; font-weight:650; background:#155eef; color:white; }
+  button:disabled { opacity:.45; }
+  .secondary { background:#475467; }
+  input[type=file] { display:none; }
+  .status { min-height:1.5em; margin:8px 0; color:#344054; }
+  .results { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .result { background:white; border:1px solid #d0d5dd; border-radius:12px; padding:12px; }
+  .result small { display:block; color:#667085; }
+  .result strong { display:block; font-size:1.8rem; letter-spacing:.04em; margin-top:3px; }
+  .previews { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:12px; }
+  .previews canvas { width:100%; background:#fff; border:1px solid #ddd; border-radius:8px; }
+  .note { background:#fff8e6; border:1px solid #f2d28b; padding:10px 12px; border-radius:10px; font-size:.88rem; line-height:1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>液晶数字読み取り</h1>
+  <p class="muted">液晶画面全体を黄色い枠に合わせ、4つの青い枠に数字が入るように撮影してください。</p>
+
+  <div class="camera" id="cameraBox">
+    <video id="video" autoplay playsinline muted></video>
+    <svg id="guide" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="撮影位置ガイド">
+      <!-- 液晶画面全体の位置合わせ枠（添付画像の構図を基準にした初期値） -->
+      <rect x="145" y="343" width="708" height="232" rx="10"
+            fill="none" stroke="#ffd54a" stroke-width="5" stroke-dasharray="14 8"/>
+      <!-- 数字の読み取り範囲：上・左・右・下 -->
+      <rect x="480" y="360" width="112" height="58" rx="5" fill="#00d4ff" fill-opacity=".10" stroke="#00e5ff" stroke-width="4"/>
+      <rect x="192" y="442" width="126" height="65" rx="5" fill="#00d4ff" fill-opacity=".10" stroke="#00e5ff" stroke-width="4"/>
+      <rect x="704" y="428" width="132" height="65" rx="5" fill="#00d4ff" fill-opacity=".10" stroke="#00e5ff" stroke-width="4"/>
+      <rect x="433" y="460" width="202" height="91" rx="5" fill="#00d4ff" fill-opacity=".10" stroke="#00e5ff" stroke-width="4"/>
+      <g fill="#fff" font-size="22" font-weight="bold" stroke="#111" stroke-width="1" paint-order="stroke">
+        <text x="536" y="350" text-anchor="middle">上</text>
+        <text x="255" y="435" text-anchor="middle">左</text>
+        <text x="770" y="420" text-anchor="middle">右</text>
+        <text x="534" y="455" text-anchor="middle">下</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn">カメラを起動</button>
+    <button id="captureBtn" disabled>撮影して読み取る</button>
+    <label class="fileLabel secondary" for="fileInput">画像を選択</label>
+    <input id="fileInput" type="file" accept="image/*" capture="environment">
+  </div>
+
+  <div id="status" class="status" role="status">カメラを起動してください。</div>
+
+  <section class="results" aria-live="polite">
+    <div class="result"><small>上</small><strong id="topResult">---</strong></div>
+    <div class="result"><small>下</small><strong id="bottomResult">---</strong></div>
+    <div class="result"><small>左</small><strong id="leftResult">---</strong></div>
+    <div class="result"><small>右</small><strong id="rightResult">---</strong></div>
+  </section>
+
+  <div id="previews" class="previews"></div>
+  <p class="note">認識結果は必ず元の液晶表示と照合してください。撮影距離・角度・機種が変わる場合は、読み取り枠の位置調整が必要です。</p>
+</main>
+
+<script type="module">
+import { createWorker, PSM } from
+  "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.esm.min.js";
+
+const video = document.getElementById("video");
+const cameraBox = document.getElementById("cameraBox");
+const startBtn = document.getElementById("startBtn");
+const captureBtn = document.getElementById("captureBtn");
+const fileInput = document.getElementById("fileInput");
+const statusEl = document.getElementById("status");
+const previews = document.getElementById("previews");
+
+let stream = null;
+let worker = null;
+
+// 添付画像（1477 x 1108 px）を基準にした読み取り枠。
+// x, y, w, h は画像全体に対する割合。
+// 実際の撮影映像で数字が枠から外れる場合は、ここを調整してください。
+const regions = {
+  top:    { x: 0.480, y: 0.360, w: 0.112, h: 0.058, label: "上" },
+  left:   { x: 0.192, y: 0.442, w: 0.126, h: 0.065, label: "左" },
+  right:  { x: 0.704, y: 0.428, w: 0.132, h: 0.065, label: "右" },
+  bottom: { x: 0.433, y: 0.460, w: 0.202, h: 0.091, label: "下" }
+};
+
+// カメラ映像を表示領域の縦横比に合わせ、ガイドと画像の座標を一致させる
+function fitVideo() {
+  if (video.videoWidth && video.videoHeight) {
+    cameraBox.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+    video.style.height = "100%";
+    video.style.position = "absolute";
+    video.style.inset = "0";
+    video.style.objectFit = "fill";
+  }
+}
+
+startBtn.addEventListener("click", async () => {
+  try {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 }
+      }
+    });
+    video.srcObject = stream;
+    await video.play();
+    fitVideo();
+    video.onloadedmetadata = fitVideo;
+    captureBtn.disabled = false;
+    statusEl.textContent = "黄色い枠に液晶画面全体を合わせてください。";
+  } catch (err) {
+    statusEl.textContent = "カメラを起動できません: " + err.message +
+      "（HTTPSのページ、またはlocalhostで開いてください）";
+  }
+});
+
+captureBtn.addEventListener("click", async () => {
+  if (!video.videoWidth) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  await readImage(canvas);
+});
+
+fileInput.addEventListener("change", async () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    await readImage(canvas);
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(file);
+});
+
+async function getWorker() {
+  if (!worker) {
+    statusEl.textContent = "数字認識エンジンを準備しています（初回は少し時間がかかります）...";
+    worker = await createWorker("eng");
+    await worker.setParameters({
+      tessedit_char_whitelist: "0123456789",
+      tessedit_pageseg_mode: PSM.SINGLE_LINE
+    });
+  }
+  return worker;
+}
+
+// Otsu法でしきい値を決め、7セグメントの暗い表示を白黒化する
+function preprocess(sourceCanvas) {
+  const scale = 4;
+  const out = document.createElement("canvas");
+  out.width = Math.max(1, sourceCanvas.width * scale);
+  out.height = Math.max(1, sourceCanvas.height * scale);
+  const ctx = out.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(sourceCanvas, 0, 0, out.width, out.height);
+
+  const image = ctx.getImageData(0, 0, out.width, out.height);
+  const d = image.data;
+  const hist = new Array(256).fill(0);
+  const gray = new Uint8Array(out.width * out.height);
+
+  for (let p = 0, i = 0; i < d.length; i += 4, p++) {
+    const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+    gray[p] = g;
+    hist[g]++;
+  }
+
+  const total = gray.length;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+
+  let sumB = 0, weightB = 0, bestVariance = -1, threshold = 128;
+  for (let t = 0; t < 256; t++) {
+    weightB += hist[t];
+    if (!weightB) continue;
+    const weightF = total - weightB;
+    if (!weightF) break;
+    sumB += t * hist[t];
+    const meanB = sumB / weightB;
+    const meanF = (sum - sumB) / weightF;
+    const variance = weightB * weightF * (meanB - meanF) ** 2;
+    if (variance > bestVariance) {
+      bestVariance = variance;
+      threshold = t;
+    }
+  }
+
+  for (let p = 0, i = 0; p < gray.length; p++, i += 4) {
+    // 暗いセグメントを黒、明るい液晶背景を白にする
+    const v = gray[p] < threshold ? 0 : 255;
+    d[i] = d[i + 1] = d[i + 2] = v;
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  return out;
+}
+
+async function readImage(source) {
+  try {
+    statusEl.textContent = "4か所の数字を読み取っています...";
+    captureBtn.disabled = true;
+    previews.replaceChildren();
+
+    const ocrWorker = await getWorker();
+
+    for (const [key, r] of Object.entries(regions)) {
+      const sx = Math.round(source.width * r.x);
+      const sy = Math.round(source.height * r.y);
+      const sw = Math.round(source.width * r.w);
+      const sh = Math.round(source.height * r.h);
+
+      const crop = document.createElement("canvas");
+      crop.width = sw;
+      crop.height = sh;
+      crop.getContext("2d").drawImage(
+        source, sx, sy, sw, sh, 0, 0, sw, sh
+      );
+
+      const processed = preprocess(crop);
+      const { data } = await ocrWorker.recognize(processed);
+      const digits = data.text.replace(/[^0-9]/g, "");
+
+      document.getElementById(key + "Result").textContent =
+        digits || "読み取り失敗";
+
+      const preview = document.createElement("div");
+      const title = document.createElement("small");
+      title.textContent = r.label + "の読み取り画像";
+      const previewCanvas = document.createElement("canvas");
+      previewCanvas.width = processed.width;
+      previewCanvas.height = processed.height;
+      previewCanvas.getContext("2d").drawImage(processed, 0, 0);
+      preview.append(title, previewCanvas);
+      previews.append(preview);
+
+      // OCRの信頼度を結果の確認材料として表示
+      console.log(`${r.label}: ${digits}, confidence=${data.confidence}`);
+    }
+
+    statusEl.textContent = "読み取り完了です。表示された4つの数値を確認してください。";
+  } catch (err) {
+    statusEl.textContent = "読み取りエラー: " + err.message;
+  } finally {
+    captureBtn.disabled = !stream;
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+});
+</script>
+</body>
+</html>
