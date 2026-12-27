@@ -1,125 +1,48 @@
-<!doctype html>
-<html lang="ja">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>液晶数字読み取り</title>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>液晶数字読み取り v3</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:#f3f5f8;color:#182230}main{max-width:760px;margin:auto}h1{font-size:1.35rem;margin:4px 0 8px}.hint{color:#475467;font-size:.92rem;line-height:1.5}
-.camera{position:relative;width:100%;overflow:hidden;background:#111;border-radius:14px;min-height:220px}video{display:block;width:100%;height:auto}#guide{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.buttons{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}button,.file-label{border:0;border-radius:10px;padding:12px 15px;font-size:1rem;font-weight:650;background:#155eef;color:white;cursor:pointer}button.secondary,.file-label{background:#475467}button:disabled{opacity:.45;cursor:not-allowed}input[type=file]{display:none}
-#status{min-height:2.7em;padding:10px 12px;background:#fff;border:1px solid #d0d5dd;border-radius:10px;line-height:1.45}.results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}.result{background:#fff;border:1px solid #d0d5dd;border-radius:12px;padding:12px}.result small{display:block;color:#667085}.result strong{display:block;font-size:1.8rem;min-height:1.4em;margin-top:3px;overflow-wrap:anywhere}
-#previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}#previews canvas{display:block;width:100%;height:auto;background:#fff;border:1px solid #d0d5dd;border-radius:8px;margin-top:5px}.note{margin-top:14px;background:#fff8e6;border:1px solid #f2d28a;border-radius:10px;padding:10px 12px;font-size:.88rem;line-height:1.5}
-</style>
-</head>
-<body><main>
-<h1>液晶数字読み取り</h1>
-<p class="hint">スマホを横向きにし、液晶画面全体を黄色い枠に合わせてください。青い4つの枠が数字の読み取り位置です。</p>
-<div class="camera" id="camera">
-<video id="video" autoplay playsinline muted></video>
-<svg id="guide" viewBox="0 0 1000 750" preserveAspectRatio="none">
-<rect x="153" y="260" width="699" height="170" rx="8" fill="none" stroke="#ffd43b" stroke-width="5" stroke-dasharray="15 9"/>
-<rect x="480" y="270" width="112" height="44" rx="5" fill="#00d9ff" fill-opacity=".12" stroke="#00e5ff" stroke-width="4"/>
-<rect x="192" y="331" width="126" height="49" rx="5" fill="#00d9ff" fill-opacity=".12" stroke="#00e5ff" stroke-width="4"/>
-<rect x="704" y="321" width="132" height="49" rx="5" fill="#00d9ff" fill-opacity=".12" stroke="#00e5ff" stroke-width="4"/>
-<rect x="433" y="345" width="202" height="68" rx="5" fill="#00d9ff" fill-opacity=".12" stroke="#00e5ff" stroke-width="4"/>
-<g fill="#fff" font-size="22" font-weight="bold" stroke="#111" stroke-width="1.5" paint-order="stroke">
-<text x="536" y="258" text-anchor="middle">上</text><text x="255" y="326" text-anchor="middle">左</text><text x="770" y="316" text-anchor="middle">右</text><text x="534" y="340" text-anchor="middle">下</text>
-</g></svg></div>
-<div class="buttons">
-<button id="start">カメラを起動</button><button id="capture" disabled>撮影して読み取る</button><button id="stop" class="secondary" disabled>カメラ停止</button>
-<label class="file-label" for="file">保存画像を読み取る</label><input id="file" type="file" accept="image/*">
-</div>
-<div id="status" role="status" aria-live="polite">「カメラを起動」を押してください。</div>
-<section class="results" aria-live="polite">
-<div class="result"><small>上</small><strong id="topResult">---</strong></div><div class="result"><small>下</small><strong id="bottomResult">---</strong></div><div class="result"><small>左</small><strong id="leftResult">---</strong></div><div class="result"><small>右</small><strong id="rightResult">---</strong></div>
-</section><div id="previews"></div>
-<p class="note">カメラ機能はHTTPSで公開したページ、またはlocalhostで動作します。初回はOCRエンジンの読み込みに時間がかかります。認識結果は必ず液晶表示と照合してください。</p>
-</main>
-<script type="module">
-import { createWorker } from "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.esm.min.js";
-const video=document.getElementById("video"), camera=document.getElementById("camera");
-const startBtn=document.getElementById("start"), captureBtn=document.getElementById("capture"), stopBtn=document.getElementById("stop");
-const fileInput=document.getElementById("file"), statusEl=document.getElementById("status"), previews=document.getElementById("previews");
-let stream=null, worker=null, busy=false;
-
-// 添付写真の構図を基準にした割合指定。撮影距離・角度が変わる場合は調整が必要です。
-const areas={
- top:{x:.480,y:.360,w:.112,h:.058,label:"上"},
- left:{x:.192,y:.442,w:.126,h:.065,label:"左"},
- right:{x:.704,y:.428,w:.132,h:.065,label:"右"},
- bottom:{x:.433,y:.460,w:.202,h:.091,label:"下"}
-};
-function status(s){statusEl.textContent=s}
-function stopCamera(){
- if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
- video.pause();video.srcObject=null;captureBtn.disabled=true;stopBtn.disabled=true;
-}
-startBtn.addEventListener("click",async()=>{
- if(busy)return;startBtn.disabled=true;status("カメラへのアクセスを要求しています...");
+*{box-sizing:border-box}body{margin:0;padding:14px;font-family:system-ui,sans-serif;background:#f3f5f8;color:#182230}main{max-width:760px;margin:auto}h1{font-size:1.3rem}.hint{color:#475467;line-height:1.5}
+#camera{position:relative;width:100%;min-height:220px;background:#111;overflow:hidden;border-radius:14px}video{display:block;width:100%;height:100%;object-fit:fill}svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.controls{display:flex;flex-wrap:wrap;gap:9px;margin:13px 0}button,.file{border:0;border-radius:10px;padding:12px 14px;font-size:1rem;font-weight:650;background:#155eef;color:white}button:disabled{opacity:.45}.secondary,.file{background:#475467}input{display:none}
+#status{background:white;border:1px solid #d0d5dd;border-radius:10px;padding:11px;min-height:48px;line-height:1.45}.results{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin-top:12px}.result{background:white;border:1px solid #d0d5dd;border-radius:11px;padding:11px}.result small{display:block;color:#667085}.result strong{font-size:1.8rem;overflow-wrap:anywhere}#previews{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}#previews canvas{width:100%;height:auto;border:1px solid #d0d5dd;margin-top:5px}.note{background:#fff8e6;border:1px solid #f2d28a;border-radius:10px;padding:10px;font-size:.88rem}
+</style></head><body><main>
+<h1>液晶数字読み取り</h1><p class="hint">「カメラを起動」を押すと、このページ内にカメラ映像が表示されます。黄色い枠に液晶画面全体を合わせ、青い枠に数字を入れてください。</p>
+<div id="camera"><video id="video" autoplay playsinline muted></video>
+<svg viewBox="0 0 1000 750" preserveAspectRatio="none">
+<rect x="150" y="255" width="705" height="180" rx="9" fill="none" stroke="#ffd43b" stroke-width="5" stroke-dasharray="15 9"/>
+<rect x="475" y="266" width="125" height="55" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
+<rect x="185" y="330" width="140" height="58" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
+<rect x="700" y="320" width="145" height="58" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
+<rect x="425" y="345" width="215" height="78" rx="5" fill="#00d9ff" fill-opacity=".13" stroke="#00e5ff" stroke-width="4"/>
+<g fill="white" font-size="22" font-weight="bold" stroke="#111" stroke-width="1.5" paint-order="stroke"><text x="537" y="253" text-anchor="middle">上</text><text x="255" y="325" text-anchor="middle">左</text><text x="772" y="315" text-anchor="middle">右</text><text x="532" y="340" text-anchor="middle">下</text></g></svg></div>
+<div class="controls"><button id="start">カメラを起動</button><button id="capture" disabled>撮影して読み取る</button><button id="stop" class="secondary" disabled>カメラ停止</button><label class="file" for="image">保存画像を選択</label><input id="image" type="file" accept="image/*"></div>
+<div id="status" role="status" aria-live="polite">準備完了。「カメラを起動」を押してください。</div>
+<div class="results"><div class="result"><small>上</small><strong id="topResult">---</strong></div><div class="result"><small>下</small><strong id="bottomResult">---</strong></div><div class="result"><small>左</small><strong id="leftResult">---</strong></div><div class="result"><small>右</small><strong id="rightResult">---</strong></div></div><div id="previews"></div>
+<p class="note">カメラはHTTPSで公開したページで使用してください。初回の数字認識時はOCRエンジンを読み込みます。枠は添付写真の構図を基準にした初期設定です。</p></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),video=$("video");
+let stream=null,worker=null,busy=false,ocrLoad=null;
+const areas={top:{x:.480,y:.360,w:.112,h:.058,label:"上"},left:{x:.192,y:.442,w:.126,h:.065,label:"左"},right:{x:.704,y:.428,w:.132,h:.065,label:"右"},bottom:{x:.433,y:.460,w:.202,h:.091,label:"下"}};
+function msg(s){$("status").textContent=s}
+function stopCamera(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.pause();video.srcObject=null;$("capture").disabled=true;$("stop").disabled=true}
+$("start").addEventListener("click",async()=>{
+ $("start").disabled=true;msg("カメラの使用許可を確認しています...");
  try{
-  if(!navigator.mediaDevices?.getUserMedia)throw new Error("このページではカメラを利用できません。HTTPSで開いてください。");
   stopCamera();
+  if(!navigator.mediaDevices?.getUserMedia)throw Error("カメラAPIを利用できません。GitHub PagesのHTTPS URLで開いてください。");
   stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}});
-  video.srcObject=stream;
-  await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error("カメラ映像を読み込めません"))});
-  await video.play();
-  camera.style.aspectRatio=`${video.videoWidth}/${video.videoHeight}`;
-  video.style.width="100%";video.style.height="100%";video.style.objectFit="fill";
-  captureBtn.disabled=false;stopBtn.disabled=false;status("カメラ起動完了。黄色い枠に液晶画面全体を合わせてください。");
- }catch(e){stopCamera();status("カメラを起動できません: "+e.message+" カメラの使用許可とHTTPS接続を確認してください。")}
- finally{startBtn.disabled=false}
+  video.srcObject=stream;await new Promise((res,rej)=>{if(video.readyState>=1)res();else{video.onloadedmetadata=res;video.onerror=()=>rej(Error("映像を読み込めません"))}});
+  await video.play();$("camera").style.aspectRatio=video.videoWidth+"/"+video.videoHeight;
+  $("capture").disabled=false;$("stop").disabled=false;msg("カメラ起動完了。黄色い枠に液晶画面全体を合わせてください。");
+ }catch(e){stopCamera();msg("カメラ起動エラー: "+e.name+" / "+e.message+"。ブラウザのカメラ許可も確認してください。")}
+ finally{$("start").disabled=false}
 });
-stopBtn.addEventListener("click",()=>{stopCamera();status("カメラを停止しました。")});
-captureBtn.addEventListener("click",async()=>{
- if(!stream||!video.videoWidth||busy){status("先にカメラを起動してください。");return}
- const c=document.createElement("canvas");c.width=video.videoWidth;c.height=video.videoHeight;
- c.getContext("2d").drawImage(video,0,0,c.width,c.height);await processImage(c);
-});
-fileInput.addEventListener("change",async()=>{
- const f=fileInput.files?.[0];if(!f||busy)return;status("画像を読み込んでいます...");
- try{const bmp=await createImageBitmap(f),c=document.createElement("canvas");c.width=bmp.width;c.height=bmp.height;c.getContext("2d").drawImage(bmp,0,0);bmp.close?.();await processImage(c)}
- catch(e){status("画像を読み込めません: "+e.message)}finally{fileInput.value=""}
-});
-async function getWorker(){
- if(!worker){
-  status("OCRエンジンを読み込んでいます（初回は時間がかかります）...");
-  worker=await createWorker("eng",1,{logger:m=>{if(m.status)status("OCR準備中: "+m.status+(m.progress==null?"":" "+Math.round(m.progress*100)+"%"))}});
-  await worker.setParameters({tessedit_char_whitelist:"0123456789",tessedit_pageseg_mode:"7"});
- }
- return worker;
-}
-// Otsu法で二値化し、7セグメントの暗い数字を黒、背景を白に変換
-function prepare(crop){
- const scale=4,out=document.createElement("canvas");out.width=Math.max(1,crop.width*scale);out.height=Math.max(1,crop.height*scale);
- const ctx=out.getContext("2d",{willReadFrequently:true});ctx.imageSmoothingQuality="high";ctx.fillStyle="#fff";ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(crop,0,0,out.width,out.height);
- const im=ctx.getImageData(0,0,out.width,out.height),d=im.data,gray=new Uint8Array(out.width*out.height),hist=new Array(256).fill(0);
- for(let p=0,i=0;p<gray.length;p++,i+=4){const g=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);gray[p]=g;hist[g]++}
- let sum=0;for(let t=0;t<256;t++)sum+=t*hist[t];
- let wb=0,sb=0,best=-1,threshold=128,total=gray.length;
- for(let t=0;t<256;t++){wb+=hist[t];if(!wb)continue;const wf=total-wb;if(!wf)break;sb+=t*hist[t];const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*(mb-mf)**2;if(v>best){best=v;threshold=t}}
- for(let p=0,i=0;p<gray.length;p++,i+=4){const v=gray[p]<threshold?0:255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}
- ctx.putImageData(im,0,0);return out;
-}
-async function processImage(source){
- if(busy)return;busy=true;captureBtn.disabled=true;previews.replaceChildren();
- try{
-  const ocr=await getWorker();
-  for(const [key,a] of Object.entries(areas)){
-   status(a.label+"の数字を読み取っています...");
-   const x=Math.max(0,Math.round(source.width*a.x)),y=Math.max(0,Math.round(source.height*a.y));
-   const w=Math.min(source.width-x,Math.round(source.width*a.w)),h=Math.min(source.height-y,Math.round(source.height*a.h));
-   const crop=document.createElement("canvas");crop.width=w;crop.height=h;crop.getContext("2d").drawImage(source,x,y,w,h,0,0,w,h);
-   const processed=prepare(crop),result=await ocr.recognize(processed),digits=(result.data.text||"").replace(/[^0-9]/g,"");
-   document.getElementById(key+"Result").textContent=digits||"認識失敗";
-   const item=document.createElement("div"),label=document.createElement("small"),thumb=document.createElement("canvas");
-   label.textContent=a.label+"の切り出し画像（信頼度 "+Math.round(result.data.confidence)+"%）";
-   thumb.width=processed.width;thumb.height=processed.height;thumb.getContext("2d").drawImage(processed,0,0);item.append(label,thumb);previews.append(item);
-  }
-  status("読み取り完了。数値と切り出し画像を確認してください。");
- }catch(e){status("読み取りエラー: "+e.message+" インターネット接続とブラウザを確認してください。")}
- finally{busy=false;captureBtn.disabled=!stream}
-}
+$("stop").addEventListener("click",()=>{stopCamera();msg("カメラを停止しました")});
+$("capture").addEventListener("click",async()=>{if(!stream||!video.videoWidth){msg("先にカメラを起動してください");return}const c=document.createElement("canvas");c.width=video.videoWidth;c.height=video.videoHeight;c.getContext("2d").drawImage(video,0,0);await read(c)});
+$("image").addEventListener("change",async()=>{const f=$("image").files[0];if(!f)return;try{msg("画像を読み込んでいます");const b=await createImageBitmap(f),c=document.createElement("canvas");c.width=b.width;c.height=b.height;c.getContext("2d").drawImage(b,0,0);b.close?.();await read(c)}catch(e){msg("画像読み込みエラー: "+e.message)}finally{$("image").value=""}});
+async function loadOCR(){if(window.Tesseract)return;if(!ocrLoad)ocrLoad=new Promise((resolve,reject)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";s.onload=()=>window.Tesseract?resolve():reject(Error("Tesseractが見つかりません"));s.onerror=()=>reject(Error("OCRライブラリをCDNから読み込めません。通信制限を確認してください"));document.head.appendChild(s)});return ocrLoad}
+async function getWorker(){if(worker)return worker;msg("OCRエンジンを読み込んでいます（初回は時間がかかります）");await loadOCR();worker=await Tesseract.createWorker("eng");await worker.setParameters({tessedit_char_whitelist:"0123456789",tessedit_pageseg_mode:"7"});return worker}
+function binarize(crop){const o=document.createElement("canvas"),scale=4;o.width=Math.max(1,crop.width*scale);o.height=Math.max(1,crop.height*scale);const x=o.getContext("2d",{willReadFrequently:true});x.imageSmoothingQuality="high";x.fillStyle="white";x.fillRect(0,0,o.width,o.height);x.drawImage(crop,0,0,o.width,o.height);const im=x.getImageData(0,0,o.width,o.height),d=im.data,g=new Uint8Array(o.width*o.height),h=new Array(256).fill(0);for(let p=0,i=0;p<g.length;p++,i+=4){g[p]=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);h[g[p]]++}let sum=0;for(let t=0;t<256;t++)sum+=t*h[t];let wb=0,sb=0,best=-1,th=128,n=g.length;for(let t=0;t<256;t++){wb+=h[t];if(!wb)continue;let wf=n-wb;if(!wf)break;sb+=t*h[t];let v=wb*wf*(sb/wb-(sum-sb)/wf)**2;if(v>best){best=v;th=t}}for(let p=0,i=0;p<g.length;p++,i+=4){let v=g[p]<th?0:255;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255}x.putImageData(im,0,0);return o}
+async function read(source){if(busy)return;busy=true;$("capture").disabled=true;$("previews").replaceChildren();try{const w=await getWorker();for(const [key,a] of Object.entries(areas)){msg(a.label+"の数字を認識しています");let x=Math.round(source.width*a.x),y=Math.round(source.height*a.y),cw=Math.min(source.width-x,Math.round(source.width*a.w)),ch=Math.min(source.height-y,Math.round(source.height*a.h));const crop=document.createElement("canvas");crop.width=cw;crop.height=ch;crop.getContext("2d").drawImage(source,x,y,cw,ch,0,0,cw,ch);const processed=binarize(crop),r=await w.recognize(processed),digits=(r.data.text||"").replace(/[^0-9]/g,"");$(key+"Result").textContent=digits||"認識失敗";const item=document.createElement("div"),label=document.createElement("small"),thumb=document.createElement("canvas");label.textContent=a.label+"の切り出し / 信頼度 "+Math.round(r.data.confidence)+"%";thumb.width=processed.width;thumb.height=processed.height;thumb.getContext("2d").drawImage(processed,0,0);item.append(label,thumb);$("previews").append(item)}msg("読み取り完了。数値と切り出し画像を確認してください")}catch(e){msg("数字認識エラー: "+e.message)}finally{busy=false;$("capture").disabled=!stream}}
 window.addEventListener("pagehide",stopCamera);
-</script>
-</body></html>
+</script></body></html>
